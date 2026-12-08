@@ -10,6 +10,7 @@ public record ControlResponseDto(
 		String controlRef,
 		String title,
 		String statement,
+		String status,
 		Instant createdAt,
 		String createdBy) {
 }

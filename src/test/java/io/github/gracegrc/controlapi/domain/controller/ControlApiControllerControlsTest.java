@@ -39,7 +39,8 @@ class ControlApiControllerControlsTest {
 	private static final UUID PARENT_ID = UUID.fromString("2d4f6a8c-1b3d-4e5f-9a7b-8c9d0e1f2a3b");
 
 	private static final ControlResponseDto CONTROL = new ControlResponseDto(ID, GROUP_ID, null, "AC-2",
-			"Account Management", "Manage accounts.", Instant.parse("2026-10-01T10:15:30Z"), "admin-console");
+			"Account Management", "Manage accounts.", "APPROVED", Instant.parse("2026-10-01T10:15:30Z"),
+			"admin-console");
 
 	@Autowired
 	private MockMvcTester mvc;
@@ -53,7 +54,7 @@ class ControlApiControllerControlsTest {
 	@Test
 	void postControlCreatesTheControlAndReturnsAnEmptyBody() {
 		given(controlService.create(new ControlRequestDto(GROUP_ID, null, "AC-2", "Account Management",
-				"Manage accounts.", "admin-console")))
+				"Manage accounts.", null, "admin-console")))
 			.willReturn(ID);
 
 		assertThat(mvc.post()
@@ -65,6 +66,34 @@ class ControlApiControllerControlsTest {
 			.hasHeader("Location", "http://localhost/api/v1/controls/" + ID)
 			.body()
 			.isEmpty();
+	}
+
+	@Test
+	void postControlPassesTheGivenStatusToTheService() {
+		given(controlService
+			.create(new ControlRequestDto(null, null, "AC-2", "Account Management", null, "PENDING", "ai-mapper")))
+			.willReturn(ID);
+
+		assertThat(mvc.post()
+			.uri("/api/v1/controls")
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("{\"controlRef\":\"AC-2\",\"title\":\"Account Management\",\"status\":\"PENDING\","
+					+ "\"createdBy\":\"ai-mapper\"}"))
+			.hasStatus(HttpStatus.CREATED);
+	}
+
+	@Test
+	void postControlWithAnUnknownStatusReturnsBadRequestWithTheErrors() {
+		assertThat(mvc.post()
+			.uri("/api/v1/controls")
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("{\"controlRef\":\"AC-2\",\"title\":\"Account Management\",\"status\":\"approved\","
+					+ "\"createdBy\":\"admin-console\"}"))
+			.hasStatus(HttpStatus.BAD_REQUEST)
+			.bodyJson()
+			.isLenientlyEqualTo(
+					"{\"status\":400,\"errors\":{\"status\":\"must be one of PENDING, APPROVED, REJECTED\"}}");
+		then(controlService).shouldHaveNoInteractions();
 	}
 
 	@Test
@@ -109,7 +138,7 @@ class ControlApiControllerControlsTest {
 
 	@Test
 	void getControlsReturnsTheList() {
-		given(controlService.findAll(null, null)).willReturn(List.of(CONTROL));
+		given(controlService.findAll(null, null, null)).willReturn(List.of(CONTROL));
 
 		assertThat(mvc.get().uri("/api/v1/controls")).hasStatusOk()
 			.bodyJson()
@@ -118,11 +147,29 @@ class ControlApiControllerControlsTest {
 
 	@Test
 	void getControlsWithGroupIdAndParentIdPassesBothToTheService() {
-		given(controlService.findAll(GROUP_ID, PARENT_ID)).willReturn(List.of());
+		given(controlService.findAll(GROUP_ID, PARENT_ID, null)).willReturn(List.of());
 
 		assertThat(mvc.get().uri("/api/v1/controls?groupId={g}&parentId={p}", GROUP_ID, PARENT_ID)).hasStatusOk()
 			.bodyJson()
 			.isLenientlyEqualTo("[]");
+	}
+
+	@Test
+	void getControlsWithGroupIdAndStatusPassesBothToTheService() {
+		given(controlService.findAll(GROUP_ID, null, "PENDING")).willReturn(List.of());
+
+		assertThat(mvc.get().uri("/api/v1/controls?groupId={g}&status=PENDING", GROUP_ID)).hasStatusOk()
+			.bodyJson()
+			.isLenientlyEqualTo("[]");
+	}
+
+	@Test
+	void getControlsWithAnUnknownStatusReturnsBadRequestWithTheErrors() {
+		assertThat(mvc.get().uri("/api/v1/controls?status=DRAFT")).hasStatus(HttpStatus.BAD_REQUEST)
+			.bodyJson()
+			.isLenientlyEqualTo(
+					"{\"status\":400,\"errors\":{\"status\":\"must be one of PENDING, APPROVED, REJECTED\"}}");
+		then(controlService).shouldHaveNoInteractions();
 	}
 
 	@Test
@@ -138,7 +185,7 @@ class ControlApiControllerControlsTest {
 		assertThat(mvc.get().uri("/api/v1/controls/{id}", ID)).hasStatusOk()
 			.bodyJson()
 			.isLenientlyEqualTo("{\"id\":\"" + ID + "\",\"groupId\":\"" + GROUP_ID
-					+ "\",\"parentControlId\":null,\"statement\":\"Manage accounts.\"}");
+					+ "\",\"parentControlId\":null,\"statement\":\"Manage accounts.\",\"status\":\"APPROVED\"}");
 	}
 
 	@Test
@@ -153,7 +200,7 @@ class ControlApiControllerControlsTest {
 	@Test
 	void putControlUpdatesTheControl() {
 		ControlResponseDto updated = new ControlResponseDto(ID, GROUP_ID, PARENT_ID, "AC-2(1)", "Automated", null,
-				CONTROL.createdAt(), "admin-console");
+				"APPROVED", CONTROL.createdAt(), "admin-console");
 		given(controlService.update(ID, new ControlUpdateRequestDto(GROUP_ID, PARENT_ID, "AC-2(1)", "Automated", null)))
 			.willReturn(updated);
 
@@ -165,6 +212,20 @@ class ControlApiControllerControlsTest {
 			.hasStatusOk()
 			.bodyJson()
 			.isLenientlyEqualTo("{\"id\":\"" + ID + "\",\"parentControlId\":\"" + PARENT_ID + "\"}");
+	}
+
+	@Test
+	void putControlIgnoresAStatusInTheBody() {
+		given(controlService.update(ID, new ControlUpdateRequestDto(null, null, "AC-2", "Account Management", null)))
+			.willReturn(CONTROL);
+
+		assertThat(mvc.put()
+			.uri("/api/v1/controls/{id}", ID)
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("{\"controlRef\":\"AC-2\",\"title\":\"Account Management\",\"status\":\"REJECTED\"}"))
+			.hasStatusOk()
+			.bodyJson()
+			.isLenientlyEqualTo("{\"id\":\"" + ID + "\",\"status\":\"APPROVED\"}");
 	}
 
 	@Test

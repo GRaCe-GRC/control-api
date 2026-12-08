@@ -53,10 +53,10 @@ class ControlServiceImplTest {
 	private static final Instant CREATED_AT = Instant.parse("2026-10-01T10:15:30Z");
 
 	private static final ControlEntity EXISTING = new ControlEntity(ID, GROUP_ID, null, "AC-2", "Account Management",
-			null, CREATED_AT, "admin-console");
+			null, "APPROVED", CREATED_AT, "admin-console");
 
 	private static final ControlEntity ENHANCEMENT = new ControlEntity(UUID.randomUUID(), GROUP_ID, ID, "AC-2(1)",
-			"Automated Account Management", null, CREATED_AT, "admin-console");
+			"Automated Account Management", null, "APPROVED", CREATED_AT, "admin-console");
 
 	@Mock
 	private ControlRepository controlRepository;
@@ -71,21 +71,22 @@ class ControlServiceImplTest {
 	private ArgumentCaptor<ControlEntity> saved;
 
 	@Test
-	void createSavesTheControlWithTheCurrentTime() {
+	void createWithoutAStatusSavesAnApprovedControlWithTheCurrentTime() {
 		given(controlRepository.save(any())).willAnswer(invocation -> {
 			ControlEntity entity = invocation.getArgument(0);
 			return new ControlEntity(ID, entity.groupId(), entity.parentControlId(), entity.controlRef(),
-					entity.title(), entity.statement(), entity.createdAt(), entity.createdBy());
+					entity.title(), entity.statement(), entity.status(), entity.createdAt(), entity.createdBy());
 		});
 		Instant before = Instant.now();
 
-		UUID id = controlService
-			.create(new ControlRequestDto(null, null, "AC-2", "Account Management", "Manage accounts.", "admin-console"));
+		UUID id = controlService.create(new ControlRequestDto(null, null, "AC-2", "Account Management",
+				"Manage accounts.", null, "admin-console"));
 
 		then(controlRepository).should().save(saved.capture());
 		assertThat(saved.getValue().id()).isNull();
 		assertThat(saved.getValue().controlRef()).isEqualTo("AC-2");
 		assertThat(saved.getValue().statement()).isEqualTo("Manage accounts.");
+		assertThat(saved.getValue().status()).isEqualTo("APPROVED");
 		assertThat(saved.getValue().createdAt()).isBetween(before, Instant.now());
 		assertThat(saved.getValue().createdBy()).isEqualTo("admin-console");
 		assertThat(id).isEqualTo(ID);
@@ -99,7 +100,8 @@ class ControlServiceImplTest {
 		given(controlRepository.existsById(PARENT_ID)).willReturn(true);
 		given(controlRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
 
-		controlService.create(new ControlRequestDto(GROUP_ID, PARENT_ID, "AC-2(1)", "Automated", null, "admin-console"));
+		controlService
+			.create(new ControlRequestDto(GROUP_ID, PARENT_ID, "AC-2(1)", "Automated", null, null, "admin-console"));
 
 		then(controlRepository).should().save(saved.capture());
 		assertThat(saved.getValue().groupId()).isEqualTo(GROUP_ID);
@@ -107,11 +109,22 @@ class ControlServiceImplTest {
 	}
 
 	@Test
+	void createWithAStatusKeepsIt() {
+		given(controlRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+
+		controlService
+			.create(new ControlRequestDto(null, null, "AC-2", "Account Management", null, "PENDING", "ai-mapper"));
+
+		then(controlRepository).should().save(saved.capture());
+		assertThat(saved.getValue().status()).isEqualTo("PENDING");
+	}
+
+	@Test
 	void createWithAnUnknownGroupThrowsGroupNotFoundAndSavesNothing() {
 		given(controlGroupRepository.existsById(GROUP_ID)).willReturn(false);
 
 		assertThatThrownBy(() -> controlService
-			.create(new ControlRequestDto(GROUP_ID, null, "AC-2", "Account Management", null, "admin-console")))
+			.create(new ControlRequestDto(GROUP_ID, null, "AC-2", "Account Management", null, null, "admin-console")))
 			.isInstanceOf(ControlGroupNotFoundException.class)
 			.hasMessage("Control group " + GROUP_ID + " not found");
 		then(controlRepository).should(never()).save(any());
@@ -122,7 +135,7 @@ class ControlServiceImplTest {
 		given(controlRepository.existsById(PARENT_ID)).willReturn(false);
 
 		assertThatThrownBy(() -> controlService
-			.create(new ControlRequestDto(null, PARENT_ID, "AC-2(1)", "Automated", null, "admin-console")))
+			.create(new ControlRequestDto(null, PARENT_ID, "AC-2(1)", "Automated", null, null, "admin-console")))
 			.isInstanceOf(ControlNotFoundException.class)
 			.hasMessage("Control " + PARENT_ID + " not found");
 		then(controlRepository).should(never()).save(any());
@@ -133,7 +146,7 @@ class ControlServiceImplTest {
 		given(controlRepository.save(any())).willThrow(new DuplicateKeyException("controls_control_ref_key"));
 
 		assertThatThrownBy(() -> controlService
-			.create(new ControlRequestDto(null, null, "AC-2", "Account Management", null, "admin-console")))
+			.create(new ControlRequestDto(null, null, "AC-2", "Account Management", null, null, "admin-console")))
 			.isInstanceOf(ControlAlreadyExistsException.class)
 			.hasMessage("A control with ref 'AC-2' already exists");
 	}
@@ -142,7 +155,7 @@ class ControlServiceImplTest {
 	void findAllWithoutFiltersReturnsEveryControl() {
 		given(controlRepository.findAll()).willReturn(List.of(EXISTING, ENHANCEMENT));
 
-		List<ControlResponseDto> response = controlService.findAll(null, null);
+		List<ControlResponseDto> response = controlService.findAll(null, null, null);
 
 		assertThat(response).extracting(ControlResponseDto::controlRef).containsExactly("AC-2", "AC-2(1)");
 	}
@@ -151,7 +164,7 @@ class ControlServiceImplTest {
 	void findAllWithGroupIdReturnsTheGroupsControls() {
 		given(controlRepository.findByGroupId(GROUP_ID)).willReturn(List.of(EXISTING));
 
-		assertThat(controlService.findAll(GROUP_ID, null)).extracting(ControlResponseDto::controlRef)
+		assertThat(controlService.findAll(GROUP_ID, null, null)).extracting(ControlResponseDto::controlRef)
 			.containsExactly("AC-2");
 		then(controlRepository).should(never()).findAll();
 	}
@@ -160,7 +173,7 @@ class ControlServiceImplTest {
 	void findAllWithParentIdReturnsTheEnhancements() {
 		given(controlRepository.findByParentControlId(ID)).willReturn(List.of(ENHANCEMENT));
 
-		assertThat(controlService.findAll(null, ID)).extracting(ControlResponseDto::controlRef)
+		assertThat(controlService.findAll(null, ID, null)).extracting(ControlResponseDto::controlRef)
 			.containsExactly("AC-2(1)");
 		then(controlRepository).should(never()).findAll();
 	}
@@ -169,10 +182,31 @@ class ControlServiceImplTest {
 	void findAllWithGroupIdAndParentIdUsesBothFilters() {
 		given(controlRepository.findByGroupIdAndParentControlId(GROUP_ID, ID)).willReturn(List.of(ENHANCEMENT));
 
-		assertThat(controlService.findAll(GROUP_ID, ID)).extracting(ControlResponseDto::controlRef)
+		assertThat(controlService.findAll(GROUP_ID, ID, null)).extracting(ControlResponseDto::controlRef)
 			.containsExactly("AC-2(1)");
 		then(controlRepository).should(never()).findByGroupId(any());
 		then(controlRepository).should(never()).findByParentControlId(any());
+	}
+
+	@Test
+	void findAllWithStatusReturnsOnlyTheControlsWithThatStatus() {
+		ControlEntity pending = new ControlEntity(OTHER_ID, null, null, "AC-3", "Access Enforcement", null, "PENDING",
+				CREATED_AT, "ai-mapper");
+		given(controlRepository.findAll()).willReturn(List.of(EXISTING, pending));
+
+		assertThat(controlService.findAll(null, null, "PENDING")).extracting(ControlResponseDto::controlRef)
+			.containsExactly("AC-3");
+	}
+
+	@Test
+	void findAllWithGroupIdAndStatusCombinesTheFilters() {
+		ControlEntity rejected = new ControlEntity(OTHER_ID, GROUP_ID, null, "AC-3", "Access Enforcement", null,
+				"REJECTED", CREATED_AT, "ai-mapper");
+		given(controlRepository.findByGroupId(GROUP_ID)).willReturn(List.of(EXISTING, rejected));
+
+		assertThat(controlService.findAll(GROUP_ID, null, "APPROVED")).extracting(ControlResponseDto::controlRef)
+			.containsExactly("AC-2");
+		then(controlRepository).should(never()).findAll();
 	}
 
 	@Test
@@ -180,7 +214,7 @@ class ControlServiceImplTest {
 		given(controlRepository.findById(ID)).willReturn(Optional.of(EXISTING));
 
 		assertThat(controlService.findById(ID)).isEqualTo(new ControlResponseDto(ID, GROUP_ID, null, "AC-2",
-				"Account Management", null, CREATED_AT, "admin-console"));
+				"Account Management", null, "APPROVED", CREATED_AT, "admin-console"));
 	}
 
 	@Test
@@ -192,8 +226,9 @@ class ControlServiceImplTest {
 	}
 
 	@Test
-	void updateChangesEverythingButIdCreatedAtAndCreatedBy() {
-		given(controlRepository.findById(ID)).willReturn(Optional.of(EXISTING));
+	void updateChangesEverythingButIdStatusCreatedAtAndCreatedBy() {
+		given(controlRepository.findById(ID)).willReturn(Optional.of(new ControlEntity(ID, GROUP_ID, null, "AC-2",
+				"Account Management", null, "PENDING", CREATED_AT, "admin-console")));
 		given(controlRepository.existsById(PARENT_ID)).willReturn(true);
 		given(controlRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
 
@@ -201,7 +236,7 @@ class ControlServiceImplTest {
 				new ControlUpdateRequestDto(null, PARENT_ID, "AC-2(2)", "Removal", "Remove accounts."));
 
 		assertThat(response).isEqualTo(new ControlResponseDto(ID, null, PARENT_ID, "AC-2(2)", "Removal",
-				"Remove accounts.", CREATED_AT, "admin-console"));
+				"Remove accounts.", "PENDING", CREATED_AT, "admin-console"));
 	}
 
 	@Test
@@ -350,7 +385,8 @@ class ControlServiceImplTest {
 	}
 
 	private static ControlEntity control(UUID id, UUID parentControlId, String controlRef) {
-		return new ControlEntity(id, null, parentControlId, controlRef, controlRef, null, CREATED_AT, "admin-console");
+		return new ControlEntity(id, null, parentControlId, controlRef, controlRef, null, "APPROVED", CREATED_AT,
+				"admin-console");
 	}
 
 }

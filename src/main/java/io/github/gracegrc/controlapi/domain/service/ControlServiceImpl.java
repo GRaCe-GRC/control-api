@@ -5,6 +5,7 @@ import io.github.gracegrc.controlapi.domain.model.dto.ControlRequestDto;
 import io.github.gracegrc.controlapi.domain.model.dto.ControlResponseDto;
 import io.github.gracegrc.controlapi.domain.model.dto.ControlUpdateRequestDto;
 import io.github.gracegrc.controlapi.domain.model.entity.ControlEntity;
+import io.github.gracegrc.controlapi.domain.model.entity.ReviewStatus;
 import io.github.gracegrc.controlapi.domain.model.exception.ControlAlreadyExistsException;
 import io.github.gracegrc.controlapi.domain.model.exception.ControlGroupNotFoundException;
 import io.github.gracegrc.controlapi.domain.model.exception.ControlInUseException;
@@ -40,13 +41,14 @@ public class ControlServiceImpl implements ControlService {
 
 	@Override
 	public UUID create(ControlRequestDto request) {
-		ControlEntity control = ControlMapper.toEntity(request, Instant.now());
+		String status = request.status() != null ? request.status() : ReviewStatus.APPROVED;
+		ControlEntity control = ControlMapper.toEntity(request, status, Instant.now());
 		return save(control).id();
 	}
 
 	@Override
 	@Transactional(readOnly = true)
-	public List<ControlResponseDto> findAll(UUID groupId, UUID parentId) {
+	public List<ControlResponseDto> findAll(UUID groupId, UUID parentId, String status) {
 		List<ControlEntity> controls;
 		if (groupId != null && parentId != null) {
 			controls = controlRepository.findByGroupIdAndParentControlId(groupId, parentId);
@@ -60,7 +62,10 @@ public class ControlServiceImpl implements ControlService {
 		else {
 			controls = controlRepository.findAll();
 		}
-		return controls.stream().map(ControlMapper::toResponseDto).toList();
+		return controls.stream()
+			.filter(control -> status == null || status.equals(control.status()))
+			.map(ControlMapper::toResponseDto)
+			.toList();
 	}
 
 	@Override

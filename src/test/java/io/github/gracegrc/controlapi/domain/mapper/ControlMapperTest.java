@@ -21,19 +21,20 @@ class ControlMapperTest {
 	private static final Instant CREATED_AT = Instant.parse("2026-10-01T10:15:30Z");
 
 	@Test
-	void toEntityFromRequestHasNoIdAndUsesTheGivenCreatedAt() {
+	void toEntityFromRequestHasNoIdAndUsesTheGivenStatusAndCreatedAt() {
 		ControlRequestDto request = new ControlRequestDto(GROUP_ID, PARENT_ID, "AC-2(1)", "Automated Account Management",
-				"Support the management of accounts.", "admin-console");
+				"Support the management of accounts.", "PENDING", "admin-console");
 
-		ControlEntity entity = ControlMapper.toEntity(request, CREATED_AT);
+		ControlEntity entity = ControlMapper.toEntity(request, "PENDING", CREATED_AT);
 
 		assertThat(entity).isEqualTo(new ControlEntity(null, GROUP_ID, PARENT_ID, "AC-2(1)",
-				"Automated Account Management", "Support the management of accounts.", CREATED_AT, "admin-console"));
+				"Automated Account Management", "Support the management of accounts.", "PENDING", CREATED_AT,
+				"admin-console"));
 	}
 
 	@Test
-	void toEntityFromUpdateKeepsIdCreatedAtAndCreatedBy() {
-		ControlEntity existing = new ControlEntity(ID, null, null, "AC-2", "Accounts", null, CREATED_AT,
+	void toEntityFromUpdateKeepsIdStatusCreatedAtAndCreatedBy() {
+		ControlEntity existing = new ControlEntity(ID, null, null, "AC-2", "Accounts", null, "REJECTED", CREATED_AT,
 				"admin-console");
 		ControlUpdateRequestDto request = new ControlUpdateRequestDto(GROUP_ID, PARENT_ID, "AC-2(1)",
 				"Account Management", "Manage accounts.");
@@ -41,18 +42,18 @@ class ControlMapperTest {
 		ControlEntity entity = ControlMapper.toEntity(existing, request);
 
 		assertThat(entity).isEqualTo(new ControlEntity(ID, GROUP_ID, PARENT_ID, "AC-2(1)", "Account Management",
-				"Manage accounts.", CREATED_AT, "admin-console"));
+				"Manage accounts.", "REJECTED", CREATED_AT, "admin-console"));
 	}
 
 	@Test
 	void toResponseDtoCopiesEveryField() {
 		ControlEntity entity = new ControlEntity(ID, GROUP_ID, PARENT_ID, "AC-2", "Account Management",
-				"Manage accounts.", CREATED_AT, "admin-console");
+				"Manage accounts.", "PENDING", CREATED_AT, "admin-console");
 
 		ControlResponseDto response = ControlMapper.toResponseDto(entity);
 
 		assertThat(response).isEqualTo(new ControlResponseDto(ID, GROUP_ID, PARENT_ID, "AC-2", "Account Management",
-				"Manage accounts.", CREATED_AT, "admin-console"));
+				"Manage accounts.", "PENDING", CREATED_AT, "admin-console"));
 	}
 
 }

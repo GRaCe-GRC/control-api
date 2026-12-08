@@ -14,6 +14,7 @@ public record ControlEntity(
 		String controlRef,
 		String title,
 		String statement,
+		String status,
 		@InsertOnlyProperty Instant createdAt,
 		@InsertOnlyProperty String createdBy) {
 }
