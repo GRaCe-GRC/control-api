@@ -10,7 +10,7 @@ public interface ControlService {
 
 	UUID create(ControlRequestDto request);
 
-	List<ControlResponseDto> findAll(UUID groupId, UUID parentId);
+	List<ControlResponseDto> findAll(UUID groupId, UUID parentId, String status);
 
 	ControlResponseDto findById(UUID id);
 

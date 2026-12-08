@@ -51,16 +51,23 @@ curl -s -H 'Content-Type: application/json' \
 
 | Method and path | Body | Response |
 |---|---|---|
-| `POST /api/v1/controls` | `groupId` (optional), `parentControlId` (optional), `controlRef`, `title`, `statement` (optional), `createdBy` | `201`, empty body, `Location` header with the new control's URL |
-| `GET /api/v1/controls` | | `200` with the list of controls; `?groupId=<id>` returns a group's controls, `?parentId=<id>` a control's enhancements (both can be combined) |
+| `POST /api/v1/controls` | `groupId` (optional), `parentControlId` (optional), `controlRef`, `title`, `statement` (optional), `status` (optional, default `APPROVED`), `createdBy` | `201`, empty body, `Location` header with the new control's URL |
+| `GET /api/v1/controls` | | `200` with the list of controls; `?groupId=<id>` returns a group's controls, `?parentId=<id>` a control's enhancements, `?status=<status>` the controls with that review status (all can be combined) |
 | `GET /api/v1/controls/{id}` | | `200` with the control |
-| `PUT /api/v1/controls/{id}` | `groupId` (optional), `parentControlId` (optional), `controlRef`, `title`, `statement` (optional) | `200` with the control (`createdAt` and `createdBy` never change) |
+| `PUT /api/v1/controls/{id}` | `groupId` (optional), `parentControlId` (optional), `controlRef`, `title`, `statement` (optional) | `200` with the control (`status`, `createdAt` and `createdBy` never change) |
 | `DELETE /api/v1/controls/{id}` | | `204` |
 
 An enhancement is a control whose `parentControlId` is another control (for example `AC-2(1)`
 under `AC-2`). `PUT` replaces every field it accepts, so an omitted optional field is cleared.
-Errors: `400` for invalid input or for a `PUT` whose `parentControlId` is the control itself or
-one of its enhancements at any depth, `404` for an unknown id, `groupId` or `parentControlId`,
+
+Every control has a review `status`: `PENDING`, `APPROVED` or `REJECTED`. A `POST` without
+`status` creates an `APPROVED` control (one entered by hand); a proposed control is created as
+`PENDING`. `PUT` never changes the status (a `status` in its body is ignored): the review workflow
+will change it through its own endpoint. Controls created before the column existed are `APPROVED`.
+
+Errors: `400` for invalid input (also an unknown `status` in the body or in `?status=`, with the
+`errors` field) or for a `PUT` whose `parentControlId` is the control itself or one of its
+enhancements at any depth, `404` for an unknown id, `groupId` or `parentControlId`,
 `409` for a duplicate `controlRef` or for deleting a control that still has enhancements.
 
 ```bash
@@ -86,7 +93,7 @@ schema; `control_mappings` in the same database belongs to control-mapping-api
 | Table | Migration |
 |---|---|
 | `control_groups` | `V1__create_control_groups.sql` |
-| `controls` | `V2__create_controls.sql` |
+| `controls` | `V2__create_controls.sql`, `V3__add_status_to_controls.sql` (`status`) |
 
 ## Test and build
 ```bash
