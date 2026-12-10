@@ -9,13 +9,16 @@ import static org.mockito.BDDMockito.willThrow;
 
 import io.github.gracegrc.controlapi.domain.model.dto.ControlRequestDto;
 import io.github.gracegrc.controlapi.domain.model.dto.ControlResponseDto;
+import io.github.gracegrc.controlapi.domain.model.dto.ControlReviewRequestDto;
 import io.github.gracegrc.controlapi.domain.model.dto.ControlUpdateRequestDto;
+import io.github.gracegrc.controlapi.domain.model.entity.ReviewStatus;
 import io.github.gracegrc.controlapi.domain.model.exception.ControlAlreadyExistsException;
 import io.github.gracegrc.controlapi.domain.model.exception.ControlGroupInUseException;
 import io.github.gracegrc.controlapi.domain.model.exception.ControlGroupNotFoundException;
 import io.github.gracegrc.controlapi.domain.model.exception.ControlInUseException;
 import io.github.gracegrc.controlapi.domain.model.exception.ControlNotFoundException;
 import io.github.gracegrc.controlapi.domain.model.exception.ControlParentLoopException;
+import io.github.gracegrc.controlapi.domain.model.exception.ControlStatusUnchangedException;
 import io.github.gracegrc.controlapi.domain.service.ControlGroupService;
 import io.github.gracegrc.controlapi.domain.service.ControlService;
 import java.time.Instant;
@@ -39,8 +42,8 @@ class ControlApiControllerControlsTest {
 	private static final UUID PARENT_ID = UUID.fromString("2d4f6a8c-1b3d-4e5f-9a7b-8c9d0e1f2a3b");
 
 	private static final ControlResponseDto CONTROL = new ControlResponseDto(ID, GROUP_ID, null, "AC-2",
-			"Account Management", "Manage accounts.", "APPROVED", Instant.parse("2026-10-01T10:15:30Z"),
-			"admin-console");
+			"Account Management", "Manage accounts.", ReviewStatus.APPROVED, null, null, null,
+			Instant.parse("2026-10-01T10:15:30Z"), "admin-console");
 
 	@Autowired
 	private MockMvcTester mvc;
@@ -71,7 +74,7 @@ class ControlApiControllerControlsTest {
 	@Test
 	void postControlPassesTheGivenStatusToTheService() {
 		given(controlService
-			.create(new ControlRequestDto(null, null, "AC-2", "Account Management", null, "PENDING", "ai-mapper")))
+			.create(new ControlRequestDto(null, null, "AC-2", "Account Management", null, ReviewStatus.PENDING, "ai-mapper")))
 			.willReturn(ID);
 
 		assertThat(mvc.post()
@@ -156,7 +159,7 @@ class ControlApiControllerControlsTest {
 
 	@Test
 	void getControlsWithGroupIdAndStatusPassesBothToTheService() {
-		given(controlService.findAll(GROUP_ID, null, "PENDING")).willReturn(List.of());
+		given(controlService.findAll(GROUP_ID, null, ReviewStatus.PENDING)).willReturn(List.of());
 
 		assertThat(mvc.get().uri("/api/v1/controls?groupId={g}&status=PENDING", GROUP_ID)).hasStatusOk()
 			.bodyJson()
@@ -200,7 +203,7 @@ class ControlApiControllerControlsTest {
 	@Test
 	void putControlUpdatesTheControl() {
 		ControlResponseDto updated = new ControlResponseDto(ID, GROUP_ID, PARENT_ID, "AC-2(1)", "Automated", null,
-				"APPROVED", CONTROL.createdAt(), "admin-console");
+				ReviewStatus.APPROVED, null, null, null, CONTROL.createdAt(), "admin-console");
 		given(controlService.update(ID, new ControlUpdateRequestDto(GROUP_ID, PARENT_ID, "AC-2(1)", "Automated", null)))
 			.willReturn(updated);
 
@@ -264,6 +267,89 @@ class ControlApiControllerControlsTest {
 			.bodyJson()
 			.isLenientlyEqualTo("{\"status\":400,\"detail\":\"Control " + ID
 					+ " cannot be an enhancement of itself or of one of its enhancements\"}");
+	}
+
+	@Test
+	void putReviewReturnsTheReviewedControl() {
+		ControlResponseDto reviewed = new ControlResponseDto(ID, GROUP_ID, null, "AC-2", "Account Management", null,
+				ReviewStatus.REJECTED, "expert", Instant.parse("2026-11-02T09:00:00Z"), "Too broad.", CONTROL.createdAt(),
+				"admin-console");
+		given(controlService.review(ID, new ControlReviewRequestDto(ReviewStatus.REJECTED, "expert", "Too broad.")))
+			.willReturn(reviewed);
+
+		assertThat(mvc.put()
+			.uri("/api/v1/controls/{id}/review", ID)
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("{\"status\":\"REJECTED\",\"reviewedBy\":\"expert\",\"comment\":\"Too broad.\"}"))
+			.hasStatusOk()
+			.bodyJson()
+			.isLenientlyEqualTo("{\"id\":\"" + ID + "\",\"status\":\"REJECTED\",\"reviewedBy\":\"expert\","
+					+ "\"reviewedAt\":\"2026-11-02T09:00:00Z\",\"reviewComment\":\"Too broad.\"}");
+	}
+
+	@Test
+	void putReviewWithTheCurrentStatusReturnsConflict() {
+		given(controlService.review(eq(ID), any()))
+			.willThrow(new ControlStatusUnchangedException(ID, ReviewStatus.APPROVED));
+
+		assertThat(mvc.put()
+			.uri("/api/v1/controls/{id}/review", ID)
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("{\"status\":\"APPROVED\",\"reviewedBy\":\"expert\"}"))
+			.hasStatus(HttpStatus.CONFLICT)
+			.bodyJson()
+			.isLenientlyEqualTo("{\"status\":409,\"detail\":\"Control " + ID + " is already APPROVED.\"}");
+	}
+
+	@Test
+	void putReviewWithAnUnknownIdReturnsNotFound() {
+		given(controlService.review(eq(ID), any())).willThrow(new ControlNotFoundException(ID));
+
+		assertThat(mvc.put()
+			.uri("/api/v1/controls/{id}/review", ID)
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("{\"status\":\"APPROVED\",\"reviewedBy\":\"expert\"}"))
+			.hasStatus(HttpStatus.NOT_FOUND)
+			.bodyJson()
+			.isLenientlyEqualTo("{\"status\":404,\"detail\":\"Control " + ID + " not found\"}");
+	}
+
+	@Test
+	void putReviewWithAnUnknownStatusReturnsBadRequestWithTheErrors() {
+		assertThat(mvc.put()
+			.uri("/api/v1/controls/{id}/review", ID)
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("{\"status\":\"DONE\",\"reviewedBy\":\"expert\"}"))
+			.hasStatus(HttpStatus.BAD_REQUEST)
+			.bodyJson()
+			.isLenientlyEqualTo(
+					"{\"status\":400,\"errors\":{\"status\":\"must be one of PENDING, APPROVED, REJECTED\"}}");
+		then(controlService).shouldHaveNoInteractions();
+	}
+
+	@Test
+	void putReviewWithoutStatusOrReviewerAndATooLongCommentReturnsBadRequestWithTheErrors() {
+		assertThat(mvc.put()
+			.uri("/api/v1/controls/{id}/review", ID)
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("{\"comment\":\"" + "a".repeat(2001) + "\"}"))
+			.hasStatus(HttpStatus.BAD_REQUEST)
+			.bodyJson()
+			.isLenientlyEqualTo("{\"status\":400,\"errors\":{\"status\":\"must not be null\","
+					+ "\"reviewedBy\":\"must not be blank\",\"comment\":\"size must be between 0 and 2000\"}}");
+		then(controlService).shouldHaveNoInteractions();
+	}
+
+	@Test
+	void putReviewWithMalformedJsonReturnsBadRequestWithoutErrors() {
+		assertThat(mvc.put()
+			.uri("/api/v1/controls/{id}/review", ID)
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("{\"status\":"))
+			.hasStatus(HttpStatus.BAD_REQUEST)
+			.bodyJson()
+			.doesNotHavePath("$.errors");
+		then(controlService).shouldHaveNoInteractions();
 	}
 
 	@Test

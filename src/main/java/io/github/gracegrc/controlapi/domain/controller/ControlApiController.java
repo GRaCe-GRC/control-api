@@ -5,12 +5,12 @@ import io.github.gracegrc.controlapi.domain.model.dto.ControlGroupResponseDto;
 import io.github.gracegrc.controlapi.domain.model.dto.ControlGroupUpdateRequestDto;
 import io.github.gracegrc.controlapi.domain.model.dto.ControlRequestDto;
 import io.github.gracegrc.controlapi.domain.model.dto.ControlResponseDto;
+import io.github.gracegrc.controlapi.domain.model.dto.ControlReviewRequestDto;
 import io.github.gracegrc.controlapi.domain.model.dto.ControlUpdateRequestDto;
 import io.github.gracegrc.controlapi.domain.model.entity.ReviewStatus;
 import io.github.gracegrc.controlapi.domain.service.ControlGroupService;
 import io.github.gracegrc.controlapi.domain.service.ControlService;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Pattern;
 import java.net.URI;
 import java.util.List;
 import java.util.UUID;
@@ -80,8 +80,7 @@ public class ControlApiController {
 	@GetMapping("/controls")
 	public List<ControlResponseDto> findControls(@RequestParam(required = false) UUID groupId,
 			@RequestParam(required = false) UUID parentId,
-			@RequestParam(required = false) @Pattern(regexp = ReviewStatus.PATTERN,
-					message = ReviewStatus.MESSAGE) String status) {
+			@RequestParam(required = false) ReviewStatus status) {
 		return controlService.findAll(groupId, parentId, status);
 	}
 
@@ -94,6 +93,12 @@ public class ControlApiController {
 	public ControlResponseDto updateControl(@PathVariable UUID id,
 			@Valid @RequestBody ControlUpdateRequestDto request) {
 		return controlService.update(id, request);
+	}
+
+	@PutMapping("/controls/{id}/review")
+	public ControlResponseDto reviewControl(@PathVariable UUID id,
+			@Valid @RequestBody ControlReviewRequestDto request) {
+		return controlService.review(id, request);
 	}
 
 	@DeleteMapping("/controls/{id}")

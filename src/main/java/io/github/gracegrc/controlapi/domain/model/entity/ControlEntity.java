@@ -14,7 +14,10 @@ public record ControlEntity(
 		String controlRef,
 		String title,
 		String statement,
-		String status,
+		ReviewStatus status,
+		String reviewedBy,
+		Instant reviewedAt,
+		String reviewComment,
 		@InsertOnlyProperty Instant createdAt,
 		@InsertOnlyProperty String createdBy) {
 }

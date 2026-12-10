@@ -3,6 +3,7 @@ package io.github.gracegrc.controlapi.domain.service;
 import io.github.gracegrc.controlapi.domain.mapper.ControlMapper;
 import io.github.gracegrc.controlapi.domain.model.dto.ControlRequestDto;
 import io.github.gracegrc.controlapi.domain.model.dto.ControlResponseDto;
+import io.github.gracegrc.controlapi.domain.model.dto.ControlReviewRequestDto;
 import io.github.gracegrc.controlapi.domain.model.dto.ControlUpdateRequestDto;
 import io.github.gracegrc.controlapi.domain.model.entity.ControlEntity;
 import io.github.gracegrc.controlapi.domain.model.entity.ReviewStatus;
@@ -11,6 +12,7 @@ import io.github.gracegrc.controlapi.domain.model.exception.ControlGroupNotFound
 import io.github.gracegrc.controlapi.domain.model.exception.ControlInUseException;
 import io.github.gracegrc.controlapi.domain.model.exception.ControlNotFoundException;
 import io.github.gracegrc.controlapi.domain.model.exception.ControlParentLoopException;
+import io.github.gracegrc.controlapi.domain.model.exception.ControlStatusUnchangedException;
 import io.github.gracegrc.controlapi.domain.repository.ControlGroupRepository;
 import io.github.gracegrc.controlapi.domain.repository.ControlRepository;
 import java.time.Instant;
@@ -41,14 +43,14 @@ public class ControlServiceImpl implements ControlService {
 
 	@Override
 	public UUID create(ControlRequestDto request) {
-		String status = request.status() != null ? request.status() : ReviewStatus.APPROVED;
+		ReviewStatus status = request.status() != null ? request.status() : ReviewStatus.APPROVED;
 		ControlEntity control = ControlMapper.toEntity(request, status, Instant.now());
 		return save(control).id();
 	}
 
 	@Override
 	@Transactional(readOnly = true)
-	public List<ControlResponseDto> findAll(UUID groupId, UUID parentId, String status) {
+	public List<ControlResponseDto> findAll(UUID groupId, UUID parentId, ReviewStatus status) {
 		List<ControlEntity> controls;
 		if (groupId != null && parentId != null) {
 			controls = controlRepository.findByGroupIdAndParentControlId(groupId, parentId);
@@ -63,7 +65,7 @@ public class ControlServiceImpl implements ControlService {
 			controls = controlRepository.findAll();
 		}
 		return controls.stream()
-			.filter(control -> status == null || status.equals(control.status()))
+			.filter(control -> status == null || status == control.status())
 			.map(ControlMapper::toResponseDto)
 			.toList();
 	}
@@ -78,6 +80,16 @@ public class ControlServiceImpl implements ControlService {
 	public ControlResponseDto update(UUID id, ControlUpdateRequestDto request) {
 		ControlEntity control = ControlMapper.toEntity(findEntity(id), request);
 		rejectParentLoop(id, control.parentControlId());
+		return ControlMapper.toResponseDto(save(control));
+	}
+
+	@Override
+	public ControlResponseDto review(UUID id, ControlReviewRequestDto request) {
+		ControlEntity existing = findEntity(id);
+		if (existing.status() == request.status()) {
+			throw new ControlStatusUnchangedException(id, request.status());
+		}
+		ControlEntity control = ControlMapper.toEntity(existing, request, Instant.now());
 		return ControlMapper.toResponseDto(save(control));
 	}
 
