@@ -2,7 +2,8 @@
 
 Inner API for controls (Controls database).
 
-> **Status:** CRUD for control groups and controls in the `controls` schema of the `controls` database.
+> **Status:** CRUD for control groups and controls, and the expert review of controls, in the `controls` schema of
+> the `controls` database.
 
 ## Stack
 - Java (latest LTS at setup), Spring Boot (latest stable at setup)
@@ -54,7 +55,8 @@ curl -s -H 'Content-Type: application/json' \
 | `POST /api/v1/controls` | `groupId` (optional), `parentControlId` (optional), `controlRef`, `title`, `statement` (optional), `status` (optional, default `APPROVED`), `createdBy` | `201`, empty body, `Location` header with the new control's URL |
 | `GET /api/v1/controls` | | `200` with the list of controls; `?groupId=<id>` returns a group's controls, `?parentId=<id>` a control's enhancements, `?status=<status>` the controls with that review status (all can be combined) |
 | `GET /api/v1/controls/{id}` | | `200` with the control |
-| `PUT /api/v1/controls/{id}` | `groupId` (optional), `parentControlId` (optional), `controlRef`, `title`, `statement` (optional) | `200` with the control (`status`, `createdAt` and `createdBy` never change) |
+| `PUT /api/v1/controls/{id}` | `groupId` (optional), `parentControlId` (optional), `controlRef`, `title`, `statement` (optional) | `200` with the control (`status`, the review fields, `createdAt` and `createdBy` never change) |
+| `PUT /api/v1/controls/{id}/review` | `status`, `reviewedBy`, `comment` (optional, up to 2000 characters) | `200` with the reviewed control |
 | `DELETE /api/v1/controls/{id}` | | `204` |
 
 An enhancement is a control whose `parentControlId` is another control (for example `AC-2(1)`
@@ -62,18 +64,31 @@ under `AC-2`). `PUT` replaces every field it accepts, so an omitted optional fie
 
 Every control has a review `status`: `PENDING`, `APPROVED` or `REJECTED`. A `POST` without
 `status` creates an `APPROVED` control (one entered by hand); a proposed control is created as
-`PENDING`. `PUT` never changes the status (a `status` in its body is ignored): the review workflow
-will change it through its own endpoint. Controls created before the column existed are `APPROVED`.
+`PENDING`. Controls created before the column existed are `APPROVED`.
 
-Errors: `400` for invalid input (also an unknown `status` in the body or in `?status=`, with the
-`errors` field) or for a `PUT` whose `parentControlId` is the control itself or one of its
+Only `PUT /api/v1/controls/{id}/review` changes the status. It can move a control to any other status
+(approve, reject, or reopen as `PENDING`) and sets `reviewedBy`, `reviewedAt` (now) and
+`reviewComment`, which describe the latest review and are `null` until the first one. Setting the
+current status again is `409` ("Control {id} is already APPROVED."), which also tells a second reviewer
+that someone else got there first. The review is saved like an edit (the repository's `save`), and an
+edit (`PUT /api/v1/controls/{id}`) keeps the status and the review fields as they are (a `status` in its
+body is ignored). Every control in a response carries `status`, `reviewedBy`,
+`reviewedAt` and `reviewComment`.
+
+Errors: `400` for invalid input (also an unknown `status` in the body or in `?status=`, a missing
+`status` or `reviewedBy` in a review, or a review comment over 2000 characters, with the `errors`
+field) or for a `PUT` whose `parentControlId` is the control itself or one of its
 enhancements at any depth, `404` for an unknown id, `groupId` or `parentControlId`,
-`409` for a duplicate `controlRef` or for deleting a control that still has enhancements.
+`409` for a duplicate `controlRef`, for deleting a control that still has enhancements or for a review
+that would not change the status.
 
 ```bash
 curl -s -H 'Content-Type: application/json' \
   -d '{"controlRef":"AC-2","title":"Account Management","createdBy":"me"}' \
   http://localhost:8080/api/v1/controls
+curl -s -X PUT -H 'Content-Type: application/json' \
+  -d '{"status":"REJECTED","reviewedBy":"me","comment":"Too broad."}' \
+  http://localhost:8080/api/v1/controls/<id>/review
 ```
 
 ## Database
@@ -93,7 +108,7 @@ schema; `control_mappings` in the same database belongs to control-mapping-api
 | Table | Migration |
 |---|---|
 | `control_groups` | `V1__create_control_groups.sql` |
-| `controls` | `V2__create_controls.sql`, `V3__add_status_to_controls.sql` (`status`) |
+| `controls` | `V2__create_controls.sql`, `V3__add_status_to_controls.sql` (`status`), `V4__add_review_to_controls.sql` (`reviewed_by`, `reviewed_at`, `review_comment`) |
 
 ## Test and build
 ```bash
